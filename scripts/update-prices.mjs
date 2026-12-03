@@ -6,12 +6,34 @@ import { MONTH_NAMES, firstWednesday, isoDate, parsePrices, stripHtml, validateE
 const FILE = 'data/prices.json';
 const UA = 'PumpCheckBot/1.0 (static GitHub Pages fuel price calculator)';
 
+class NetworkError extends Error {}
+
+// Getaway is occasionally slow, so retry a few times before giving up.
 async function fetchPage(url) {
-  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(20000), redirect: 'follow' });
+  let last;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try { return await fetchOnce(url); }
+    catch (err) {
+      if (!(err instanceof NetworkError)) throw err;
+      last = err;
+      console.log(`Attempt ${attempt} failed (${err.message})`);
+      if (attempt < 4) await new Promise((r) => setTimeout(r, attempt * 5000));
+    }
+  }
+  throw last;
+}
+
+async function fetchOnce(url) {
+  let res;
+  try {
+    res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(30000), redirect: 'follow' });
+  } catch (err) { throw new NetworkError(err.message); }
   if (res.status === 404) return null;
+  if (res.status >= 500 || res.status === 429) throw new NetworkError(`${url} returned ${res.status}`);
   if (!res.ok) throw new Error(`${url} returned ${res.status}`);
   if (!new URL(res.url).hostname.endsWith('getaway.co.za')) throw new Error('Redirected to an unexpected host');
-  const html = await res.text();
+  let html;
+  try { html = await res.text(); } catch (err) { throw new NetworkError(err.message); }
   if (html.length > 3_000_000) throw new Error('Page is unexpectedly large');
   return html;
 }
@@ -50,7 +72,17 @@ async function automaticEntries(history) {
 
 async function main() {
   const data = JSON.parse(await readFile(FILE, 'utf8'));
-  const entries = process.env.MANUAL_EFFECTIVE ? [manualEntry()] : await automaticEntries(data.history);
+  let entries;
+  if (process.env.MANUAL_EFFECTIVE) entries = [manualEntry()];
+  else {
+    try { entries = await automaticEntries(data.history); }
+    catch (err) {
+      // A source outage should not stop the site deploying with the prices it already has.
+      if (!(err instanceof NetworkError)) throw err;
+      console.log(`::warning::Could not reach the price source, keeping existing prices: ${err.message}`);
+      entries = [];
+    }
+  }
   let changed = false;
   for (const entry of entries) {
     const older = data.history.filter((h) => h.effective < entry.effective).sort((a, b) => b.effective.localeCompare(a.effective))[0];
