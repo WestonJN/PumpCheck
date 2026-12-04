@@ -26,6 +26,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.prices.outputs.stale }}
     permissions:
       contents: write
     steps:
@@ -38,6 +40,7 @@ jobs:
         run: node scripts/test.mjs
 
       - name: Get new prices
+        id: prices
         env:
           MANUAL_EFFECTIVE: ${{ inputs.effective }}
           P95_IN: ${{ inputs.p95_in }}
@@ -99,3 +102,10 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # Deploy first, then fail the run if the prices are out of date so GitHub emails you.
+      - name: Flag out-of-date prices
+        if: needs.build.outputs.stale == 'true'
+        run: |
+          echo "::error::Fuel prices are out of date. Run this workflow manually with the new prices."
+          exit 1

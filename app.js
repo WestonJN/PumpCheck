@@ -241,6 +241,31 @@
     }
   }
 
+  // How far a full tank goes. Real driving burns more than the rated figure, so show three cases.
+  var RANGE_CASES = [
+    ['Rated', 'manufacturer figure', 1],
+    ['Everyday', 'about 15% more fuel', 1.15],
+    ['Heavy traffic or loaded', 'about 30% more fuel', 1.3]
+  ];
+  function renderRange(price) {
+    var rows = $('rangeRows'), best = state.cons > 0 && state.tank > 0 ? state.tank / state.cons * 100 : 0;
+    while (rows.firstChild) rows.removeChild(rows.firstChild);
+    if (!best) { $('rangeNote').textContent = 'Enter fuel use and tank size to see the range.'; return; }
+    RANGE_CASES.forEach(function (c) {
+      var km = best / c[2];
+      var row = document.createElement('div'); row.className = 'row';
+      var lab = document.createElement('div'); lab.className = 'lab'; lab.textContent = c[0];
+      var sm = document.createElement('small'); sm.textContent = c[1]; lab.appendChild(sm);
+      var bar = document.createElement('div'); bar.className = 'bar';
+      var fill = document.createElement('i'); fill.style.width = Math.round(100 / c[2]) + '%'; bar.appendChild(fill);
+      var val = document.createElement('div'); val.className = 'km'; val.textContent = fmt(km, 0) + ' km';
+      row.appendChild(lab); row.appendChild(bar); row.appendChild(val); rows.appendChild(row);
+    });
+    var everyday = best / 1.15;
+    $('rangeNote').textContent = 'A full tank costs ' + R(price * state.tank, 0) + ', so about ' + R(price * state.tank / everyday * 100, 2) +
+      ' per 100 km everyday. R100 of fuel takes you about ' + fmt(everyday * 100 / (price * state.tank), 0) + ' km.';
+  }
+
   function render() {
     renderGradeButtons();
     var v = findVehicle(state.vehicleKey);
@@ -274,6 +299,9 @@
 
     $('litres').textContent = fmt(monthL, 0) + ' litres a month · ' + R(after * state.cons, 2) + ' per 100 km · a full tank covers about ' +
       (state.cons > 0 ? fmt(state.tank / state.cons * 100, 0) : '0') + ' km';
+
+
+    renderRange(after);
 
     var n = state.nxt, diff = n * monthL;
     $('nxtOut').textContent = R((after + n) * monthL, 0) + ' a month';

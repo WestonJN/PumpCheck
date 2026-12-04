@@ -100,7 +100,15 @@ async function main() {
   } else {
     console.log('No new prices.');
   }
-  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
+  // Raise the alarm if the newest prices are older than the last monthly adjustment.
+  const today = isoDate(new Date());
+  const t = new Date();
+  const dues = [firstWednesday(t.getUTCFullYear(), t.getUTCMonth()), firstWednesday(t.getUTCFullYear(), t.getUTCMonth() - 1)].filter((d) => d <= today);
+  const due = dues.sort().pop();
+  const latest = data.history.map((h) => h.effective).sort().pop();
+  const stale = !!due && latest < due && (Date.parse(today) - Date.parse(due)) / 86400000 >= 2;
+  if (stale) console.log(`::error::Fuel prices are out of date. The adjustment of ${due} has not been recorded. Run this workflow manually and type the new prices in.`);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed}\nstale=${stale}\n`);
 }
 
 main().catch((err) => { console.error('Update failed:', err.message); process.exitCode = 1; });
